@@ -37,6 +37,17 @@ struct PlannerTimeline: View {
                             slot(time, occupied: occupied.contains(time)).id(time)
                         }
                     }
+                    if Calendar.current.isDateInToday(day.interval.start) {
+                        TimelineView(.everyMinute) { context in
+                            let progress = context.date.timeIntervalSince(day.interval.start) / DayPlan.slot
+                            Rectangle().fill(.red).frame(height: 1)
+                                .overlay(alignment: .leading) { Circle().fill(.red).frame(width: 6, height: 6) }
+                                .padding(.leading, gutter - 6)
+                                .offset(y: progress * rowHeight)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                    // Keep the current-time line behind event and reminder titles.
                     GeometryReader { geometry in
                         ForEach(positions) { position in
                             let width = max(1, (geometry.size.width - gutter) / CGFloat(position.lanes))
@@ -45,16 +56,6 @@ struct PlannerTimeline: View {
                                 .offset(x: gutter + width * CGFloat(position.lane), y: position.offset * rowHeight + 1)
                         }
                     }
-                    if Calendar.current.isDateInToday(day.interval.start) {
-                        TimelineView(.everyMinute) { context in
-                            let progress = context.date.timeIntervalSince(day.interval.start) / DayPlan.slot
-                            Rectangle().fill(.red).frame(height: 1)
-                                .overlay(alignment: .leading) { Circle().fill(.red).frame(width: 6, height: 6) }
-                                .padding(.leading, gutter)
-                                .offset(y: progress * rowHeight)
-                        }
-                        .allowsHitTesting(false)
-                    }
                 }
                 .contentShape(Rectangle())
                 .dropDestination(for: NeedDrag.self) { items, session in
@@ -62,12 +63,6 @@ struct PlannerTimeline: View {
                         place(item.id, time)
                     }
                     hovering = nil
-                }
-                .trackDrop { session in
-                    switch session.phase {
-                    case .active, .entering: hovering = slot(at: session.location)
-                    default: hovering = nil
-                    }
                 }
                 .padding(.trailing, 10)
             }
@@ -122,6 +117,7 @@ struct PlannerTimeline: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .needDrop(at: time, target: $hovering, place: place)
         .accessibilityHidden(occupied)
         .onHover { inside in
             if inside { pointer = time } else if pointer == time { pointer = nil }
@@ -176,11 +172,18 @@ struct PlannerTimeline: View {
 }
 
 extension View {
-    @ViewBuilder func trackDrop(_ update: @escaping (DropSession) -> Void) -> some View {
-        if #available(iOS 27, *) {
-            onDropSessionUpdated(update)
-        } else {
-            self
+    /// Per-target feedback also works on iOS 26, which doesn't expose
+    /// continuous drop-session updates.
+    func needDrop(at date: Date, target: Binding<Date?>,
+                  place: @escaping (String, Date) -> Void) -> some View {
+        dropDestination(for: NeedDrag.self) { items, _ in
+            guard let need = items.first else { return false }
+            target.wrappedValue = nil
+            place(need.id, date)
+            return true
+        } isTargeted: { inside in
+            if inside { target.wrappedValue = date }
+            else if target.wrappedValue == date { target.wrappedValue = nil }
         }
     }
 }

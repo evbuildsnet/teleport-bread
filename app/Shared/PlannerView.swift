@@ -63,7 +63,7 @@ struct PlannerView: View {
                             ForEach(allDay) { item in
                                 let button = Button { inspect(item) } label: {
                                     Label(item.title, systemImage: item.needID == nil ? "calendar" : "circle.dotted")
-                                        .lineLimit(1).frame(maxWidth: 220, alignment: .leading)
+                                        .lineLimit(2).frame(maxWidth: 350, alignment: .leading)
                                 }
                                 .buttonStyle(.bordered)
                                 if let id = item.needID {
@@ -208,16 +208,8 @@ struct PlannerView: View {
                                 in: RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
                 }
-                .trackDrop { session in
-                    switch session.phase {
-                    case .entering, .active: dropDay = date
-                    default: if dropDay == date { dropDay = nil }
-                    }
-                }
-                .dropDestination(for: NeedDrag.self) { items, _ in
-                    dropDay = nil
-                    guard let id = items.first?.id, let need = model.snapshot(id: id),
-                          !need.isCompleted else { return }
+                .needDrop(at: date, target: $dropDay) { id, date in
+                    guard let need = model.snapshot(id: id), !need.isCompleted else { return }
                     if let time = need.scheduledAt {
                         let calendar = Calendar.current
                         let at = calendar.date(bySettingHour: calendar.component(.hour, from: time),
@@ -350,22 +342,13 @@ struct PlannerView: View {
                     Text(time, style: .time)
                         .font(.footnote.weight(.medium).monospacedDigit())
                         .lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(dropTime == time ? Color.white : Color.accentColor)
                         .frame(maxWidth: .infinity, minHeight: 34)
-                        .background(Color.accentColor.opacity(0.09), in: Capsule())
+                        .background(Color.accentColor.opacity(dropTime == time ? 1 : 0.09), in: Capsule())
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .trackDrop { session in
-                    switch session.phase {
-                    case .entering, .active: dropTime = time
-                    default: if dropTime == time { dropTime = nil }
-                    }
-                }
-                .dropDestination(for: NeedDrag.self) { payload, _ in
-                    dropTime = nil
-                    if let first = payload.first { place(first.id, time) }
-                }
+                .needDrop(at: time, target: $dropTime, place: place)
                 .accessibilityLabel("Plan at \(time.formatted(date: .abbreviated, time: .shortened))")
             }
         }
