@@ -107,8 +107,15 @@ struct InboxView: View {
             ),
             titleVisibility: .visible
         ) {
-            SnoozeOptions { action in
-                if let target = snoozeTarget { perform(action, on: target) }
+            // A confirmation dialog needs plain text labels. Menu subtitles
+            // produce duplicate accessibility buttons here.
+            ForEach(InboxEngine().snoozeOptions(from: .now), id: \.preset) { option in
+                Button(option.preset.label) {
+                    if let target = snoozeTarget { perform(.snooze(option.preset), on: target) }
+                }
+            }
+            Button(TriageAction.snoozePickDate.label) {
+                datePickTarget = snoozeTarget
             }
         }
         .sheet(item: $datePickTarget) { target in
