@@ -7,6 +7,7 @@ struct InboxView: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selection: String?
+    @FocusState private var searchFocused: Bool
     @State private var noteDrafts: [String: ThreadDraft] = [:]
     @State private var snoozeTarget: ReminderSnapshot?
     @State private var datePickTarget: ReminderSnapshot?
@@ -77,13 +78,23 @@ struct InboxView: View {
             // Changing search placement during a fold can leave a query active
             // with no field to clear it. Let the system place the same field.
             .searchable(text: $model.searchText, prompt: "Search")
+            .searchFocused($searchFocused)
+            .onChange(of: selection) { _, id in
+                if id != nil { searchFocused = false }
+            }
             .toolbar { inboxToolbar }
         } detail: {
-            if let selection, let snapshot = model.snapshot(id: selection) {
-                ThreadView(snapshot: snapshot, draft: $noteDrafts[selection]) {
+            if let selection, let snapshot = model.snapshot(id: selection),
+               widthClass == .compact || model.matchesSearch(snapshot) {
+                ThreadView(
+                    snapshot: snapshot, draft: $noteDrafts[selection],
+                    searching: widthClass == .regular && searchFocused
+                ) {
                     perform($0, on: snapshot)
                 }
                 .id(selection)
+            } else if model.isSearching && !nothingMatches {
+                ContentUnavailableView("Select a result", systemImage: "magnifyingglass")
             } else {
                 ContentUnavailableView {
                     Label("Select a need", systemImage: "text.bubble")

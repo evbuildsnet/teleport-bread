@@ -92,7 +92,7 @@ struct CaptureSheet: View {
                         dismiss()
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
+                let confirmation = ToolbarItem(placement: .confirmationAction) {
                     Button(action: send) {
                         Image(systemName: mode == .create ? "arrow.up" : "checkmark")
                     }
@@ -100,6 +100,16 @@ struct CaptureSheet: View {
                     .disabled(!canSend)
                     .accessibilityLabel(mode == .create ? "Create need" : "Save need")
                 }
+                // Keep both sheet actions in the header, clear of the camera.
+                #if compiler(>=6.4)
+                if #available(iOS 27.1, *) {
+                    confirmation.axisBehavior(.horizontalOnly)
+                } else {
+                    confirmation
+                }
+                #else
+                confirmation
+                #endif
             }
             .onAppear { focused = true }
         }

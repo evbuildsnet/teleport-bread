@@ -18,6 +18,7 @@ struct ThreadView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let snapshot: ReminderSnapshot
     @Binding var draft: ThreadDraft?
+    let searching: Bool
     let perform: (TriageAction) -> Void
 
     @State private var notes = ThreadDraft()
@@ -41,9 +42,20 @@ struct ThreadView: View {
                                 .font(.title2.weight(.semibold))
                                 .accessibilityAddTraits(.isHeader)
                             if state == .snoozed, let due = snapshot.dueDate {
-                                Label("Snoozed until \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "clock")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.tint)
+                                HStack(spacing: 12) {
+                                    Label("Snoozed until \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "clock")
+                                        .foregroundStyle(.secondary)
+                                    Button {
+                                        perform(.wake)
+                                    } label: {
+                                        Text(TriageAction.wake.label)
+                                            .fontWeight(.semibold)
+                                            .frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .fixedSize()
+                                }
+                                .font(.subheadline)
                             } else {
                                 NeedMetadata(snapshot: snapshot)
                             }
@@ -129,7 +141,8 @@ struct ThreadView: View {
                 }
             }
 
-            inputBar
+            // On Duo the active search field stretches across both columns.
+            if !searching { inputBar }
         }
         .frame(maxWidth: 680)
         .navigationTitle(titleOffscreen ? snapshot.title : "")
@@ -149,15 +162,28 @@ struct ThreadView: View {
                 }
             }
             ToolbarSpacer(.fixed, placement: .primaryAction)
-            ToolbarItem(placement: .primaryAction) {
-                let primary = TriageAction.primary(for: state)
-                if state == .inbox {
-                    Button(primary.label, systemImage: primary.symbol) { perform(primary) }
-                        .buttonStyle(.borderedProminent)
+            let action = ToolbarItem(placement: .primaryAction) {
+                if state == .settled {
+                    Button(TriageAction.unsettle.label, systemImage: TriageAction.unsettle.symbol) {
+                        perform(.unsettle)
+                    }
                 } else {
-                    Button(primary.label) { perform(primary) }
+                    Button(TriageAction.settle.label, systemImage: TriageAction.settle.symbol) {
+                        perform(.settle)
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
             }
+            // Keep triage in reach when the Duo keyboard shortens the toolbar.
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
+                action.visibilityPriority(.high)
+            } else {
+                action
+            }
+            #else
+            action
+            #endif
         }
         .onAppear {
             if let draft { notes = draft }
@@ -194,7 +220,7 @@ struct ThreadView: View {
         @Bindable var composer = notes.composer
         let changed = originalChanged
         let disabled = composer.sanitizedDraft.isEmpty || changed
-        let short = heightClass == .compact || typeSize.isAccessibilitySize
+        let short = heightClass == .compact || (typeSize.isAccessibilitySize && inputFocused)
         return VStack(spacing: 0) {
             if composer.isEditing {
                 HStack {

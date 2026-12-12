@@ -60,6 +60,12 @@ final class TeleportBreadUITests: XCTestCase {
         app.cells.containing(NSPredicate(format: "label == %@", title)).firstMatch
     }
 
+    private func returnToInbox() {
+        // The Duo presents Back in the side toolbar instead of a navigation bar.
+        let back = app.buttons["BackButton"]
+        (back.exists ? back : app.navigationBars.buttons["Inbox"]).tap()
+    }
+
     private func swipeAndTap(_ title: String, action: String) {
         cell(title).swipeLeft()
         let button = app.buttons[action]
@@ -140,7 +146,7 @@ final class TeleportBreadUITests: XCTestCase {
         field.typeText(message)
 
         // The note belongs to this need even while it is still a draft.
-        app.navigationBars.buttons["Inbox"].tap()
+        returnToInbox()
         item(title).tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, message)
@@ -159,7 +165,7 @@ final class TeleportBreadUITests: XCTestCase {
         field.typeText(" updated")
         let edit = field.value as? String
         XCTAssertTrue(edit?.contains("updated") == true)
-        app.navigationBars.buttons["Inbox"].tap()
+        returnToInbox()
         item(title).tap()
         XCTAssertTrue(app.buttons["Cancel editing"].waitForExistence(timeout: 3))
         XCTAssertEqual(field.value as? String, edit)
@@ -174,9 +180,9 @@ final class TeleportBreadUITests: XCTestCase {
         XCTAssertTrue(bubble(message).waitForExistence(timeout: 5),
                       "appended message should survive a cold relaunch via EventKit")
 
-        app.navigationBars.buttons["Settle"].tap()
-        XCTAssertTrue(app.navigationBars.buttons["Un-settle"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons["Inbox"].tap()
+        app.buttons["Settle"].tap()
+        XCTAssertTrue(app.buttons["Un-settle"].waitForExistence(timeout: 5))
+        returnToInbox()
         XCTAssertTrue(waitForDisappearance(of: item(title)))
     }
 }
