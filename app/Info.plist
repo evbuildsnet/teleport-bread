@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Show events beside your needs so you can choose a free time. Bread does not change calendar events.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Teleport Bread is a triage surface over your existing reminders.</string>
 	<key>NSRemindersUsageDescription</key>

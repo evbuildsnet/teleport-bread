@@ -25,6 +25,7 @@ final class UIState {
     /// sent (→ need) or abandoned (→ model.stash / discard).
     var activeDraft: NeedDraft?
 
+    var plannerVisible = true
     var sidebarVisible = true
     var sidebarWidth: CGFloat {
         didSet { UserDefaults.standard.set(sidebarWidth, forKey: "sidebarWidth") }

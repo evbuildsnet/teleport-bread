@@ -134,12 +134,42 @@ final class TeleportBreadUITests: XCTestCase {
         XCTAssertTrue(waitForDisappearance(of: item(title)))
     }
 
+    func testPlanFromTimelinePersistsAndCanBeCleared() {
+        let title = unique("UITest plan")
+        capture(title)
+        item(title).tap()
+        app.buttons["planner-tomorrow"].tap()
+        let slot = app.buttons["slot-10-30"]
+        XCTAssertTrue(slot.waitForExistence(timeout: 4))
+        slot.tap()
+        let block = app.buttons.matching(NSPredicate(format: "identifier == 'planned-need' AND label == %@", title)).firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 5))
+        let scheduled = block.value as? String
+        XCTAssertFalse(scheduled?.isEmpty ?? true)
+
+        app.terminate()
+        app.launch()
+        let shelf = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Snoozed'")).firstMatch
+        XCTAssertTrue(scrollTo(shelf))
+        shelf.tap()
+        XCTAssertTrue(scrollTo(item(title)))
+        item(title).tap()
+        XCTAssertTrue(block.waitForExistence(timeout: 5))
+        XCTAssertEqual(block.value as? String, scheduled)
+        app.buttons["edit-plan-time"].tap()
+        app.buttons["Remove time"].tap()
+        XCTAssertTrue(waitForDisappearance(of: block))
+        app.buttons["Settle"].tap()
+        XCTAssertTrue(app.buttons["Un-settle"].waitForExistence(timeout: 5))
+    }
+
     func testThreadAppendPersistsAcrossRelaunch() {
         let title = unique("UITest thread")
         let message = "Thought for later \(Int(Date().timeIntervalSince1970))"
         capture(title)
 
         item(title).tap()
+        app.buttons["Add note"].tap()
         let field = app.descendants(matching: .any)["noteField"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()

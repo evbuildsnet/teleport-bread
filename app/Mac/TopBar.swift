@@ -39,7 +39,7 @@ struct TopBar: View {
                     .menuStyle(.button)
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
-                    .fixedSize()
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Need actions")
                     .accessibilityIdentifier("threadTitle")
                     .accessibilityValue(snapshot.title)
@@ -53,7 +53,16 @@ struct TopBar: View {
                     .accessibilityLabel("Edit title")
                 }
             }
-            Spacer()
+            Spacer(minLength: 0)
+            Button {
+                ui.plannerVisible.toggle()
+            } label: {
+                Image(systemName: "calendar")
+                    .foregroundStyle(ui.plannerVisible ? Theme.accent : Theme.muted)
+            }
+            .buttonStyle(SidebarIconButtonStyle())
+            .accessibilityLabel(ui.plannerVisible ? "Hide calendar" : "Show calendar")
+            .help(ui.plannerVisible ? "Hide calendar" : "Show calendar")
         }
         .font(.system(size: 13, weight: .medium))
         .padding(.horizontal, 16)

@@ -195,6 +195,13 @@ final class AppModel {
         await refresh()
     }
 
+    /// Time changes never create another reminder or a calendar event.
+    func schedule(_ id: String, at time: Date?) async throws {
+        guard let item = snapshot(id: id), !item.isCompleted else { throw NeedSourceError.notFound }
+        try await source.schedule(id: id, at: time)
+        await refresh()
+    }
+
     /// Wake = bring a snoozed need back to today.
     func wake(_ snapshot: ReminderSnapshot) async {
         await snooze(snapshot, until: .now)

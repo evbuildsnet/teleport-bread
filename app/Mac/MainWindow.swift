@@ -5,11 +5,13 @@ import SwiftUI
 struct MainWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(UIState.self) private var ui
+    @State private var planner = PlannerModel()
     @State private var dragStartWidth: CGFloat?
 
     var body: some View {
         @Bindable var ui = ui
         GeometryReader { geometry in
+            let available = geometry.size.width - (ui.sidebarVisible ? ui.sidebarWidth : 0)
             HStack(spacing: 0) {
                 if ui.sidebarVisible {
                     Sidebar()
@@ -21,6 +23,14 @@ struct MainWindow: View {
                 MainPane()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.canvas)
+                if ui.plannerVisible {
+                    Divider()
+                    PlannerView(planner: planner, selected: selected) { id in
+                        ui.open(.need(id), model: model)
+                    }
+                    .frame(width: min(620, max(310, available * 0.5)))
+                    .background(Theme.surface)
+                }
             }
         }
         .ignoresSafeArea()
@@ -32,6 +42,12 @@ struct MainWindow: View {
             guard ui.selection == nil, let first = model.inbox.first else { return }
             ui.selection = .need(first.id)
         }
+    }
+
+    private var selected: ReminderSnapshot? {
+        guard let id = ui.selection?.needID, let item = model.snapshot(id: id),
+              !item.isCompleted else { return nil }
+        return item
     }
 
     private func rail(maxWidth: CGFloat) -> some View {

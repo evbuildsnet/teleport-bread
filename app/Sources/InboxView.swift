@@ -6,6 +6,8 @@ struct InboxView: View {
 
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var planner = PlannerModel()
+    @State private var showCalendar = false
     @State private var selection: String?
     @FocusState private var searchFocused: Bool
     @State private var noteDrafts: [String: ThreadDraft] = [:]
@@ -87,7 +89,8 @@ struct InboxView: View {
             if let selection, let snapshot = model.snapshot(id: selection),
                widthClass == .compact || model.matchesSearch(snapshot) {
                 ThreadView(
-                    snapshot: snapshot, draft: $noteDrafts[selection],
+                    snapshot: snapshot, planner: planner, openNeed: { self.selection = $0 },
+                    draft: $noteDrafts[selection],
                     searching: widthClass == .regular && searchFocused
                 ) {
                     perform($0, on: snapshot)
@@ -96,19 +99,33 @@ struct InboxView: View {
             } else if model.isSearching && !nothingMatches {
                 ContentUnavailableView("Select a result", systemImage: "magnifyingglass")
             } else {
-                ContentUnavailableView {
-                    Label("Select a need", systemImage: "text.bubble")
-                } actions: {
-                    newButton.buttonStyle(.borderedProminent)
-                }
+                PlannerView(planner: planner, selected: nil) { selection = $0 }
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: selection.flatMap { model.state(of: $0) }) { _, state in
+            if widthClass == .regular && state == .snoozed { snoozedExpanded = true }
+        }
         .onChange(of: selection.flatMap { model.snapshot(id: $0) }) { _, current in
             if current == nil { selection = nil }
         }
         .sheet(isPresented: $composing, onDismiss: finishCompose) {
             CaptureSheet(draft: $draft, outcome: $composeOutcome, mode: .create)
+        }
+        .sheet(isPresented: $showCalendar) {
+            NavigationStack {
+                PlannerView(planner: planner, selected: nil) { id in
+                    showCalendar = false
+                    selection = id
+                }
+                .navigationTitle("Calendar")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showCalendar = false }
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showFilter) { FilterSheet() }
         .confirmationDialog(
@@ -145,6 +162,9 @@ struct InboxView: View {
                 newButton
             }
         } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Calendar", systemImage: "calendar") { showCalendar = true }
+            }
             ToolbarItem(placement: .bottomBar) { filterButton }
             ToolbarSpacer(.flexible, placement: .bottomBar)
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -270,6 +290,9 @@ struct InboxView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             primaryButton(for: placement, snapshot)
             if placement != .snoozed { snoozeButton(snapshot) }
+        }
+        .draggable(NeedDrag(id: snapshot.id)) {
+            Text(snapshot.title).padding(10).background(.regularMaterial)
         }
         .contextMenu {
             TriageMenuItems(state: placement) {
@@ -437,6 +460,13 @@ struct NeedMetadata: View {
     }
 
     private var date: String {
+        if let time = snapshot.scheduledAt, !snapshot.isCompleted {
+            return day + " · " + time.formatted(date: .omitted, time: .shortened)
+        }
+        return day
+    }
+
+    private var day: String {
         if snapshot.isCompleted { return "Settled" }
         guard let due = snapshot.dueDate else { return "" }
         let calendar = Calendar.current

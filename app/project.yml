@@ -34,6 +34,7 @@ targetTemplates:
         CFBundleDisplayName: Teleport Bread
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSCalendarsFullAccessUsageDescription: "Show events beside your needs so you can choose a free time. Bread does not change calendar events."
         NSRemindersFullAccessUsageDescription: "Teleport Bread is a triage surface over your existing reminders."
         NSRemindersUsageDescription: "Teleport Bread is a triage surface over your existing reminders."
         LSApplicationCategoryType: public.app-category.productivity
@@ -72,6 +73,7 @@ targets:
         CFBundleDisplayName: Bread
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSCalendarsFullAccessUsageDescription: "Show events beside your needs so you can choose a free time. Bread does not change calendar events."
         NSRemindersFullAccessUsageDescription: "Teleport Bread is a triage surface over your existing reminders."
         NSRemindersUsageDescription: "Teleport Bread is a triage surface over your existing reminders."
         UILaunchScreen: {}

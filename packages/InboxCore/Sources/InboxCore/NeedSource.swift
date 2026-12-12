@@ -60,6 +60,8 @@ public protocol NeedSource: AnyObject {
     func settle(id: String) async throws
     /// Snoozing (or waking) always yields an active need on the given day.
     func snooze(id: String, to date: Date) async throws
+    /// Set a time on the existing reminder, or clear the time and keep its day.
+    func schedule(id: String, at time: Date?) async throws
     func unsettle(id: String) async throws
     func update(id: String, title: String, listID: String?) async throws
     func setNote(id: String, note: String?) async throws

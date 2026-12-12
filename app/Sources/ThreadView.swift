@@ -16,7 +16,11 @@ struct ThreadView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var widthClass
     let snapshot: ReminderSnapshot
+    let planner: PlannerModel
+    let openNeed: (String) -> Void
+    @State private var planning: Bool?
     @Binding var draft: ThreadDraft?
     let searching: Bool
     let perform: (TriageAction) -> Void
@@ -34,16 +38,120 @@ struct ThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if showsPlan {
+                threadTitle.padding(.horizontal, 16).padding(.vertical, 6)
+                Divider()
+                PlannerView(planner: planner, selected: snapshot, openNeed: openNeed)
+            } else {
+                thread
+            }
+            if !searching && !showsPlan { inputBar }
+        }
+        .frame(maxWidth: 680)
+        .navigationTitle(titleOffscreen && !showsPlan ? snapshot.title : "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("Edit need", systemImage: "pencil") {
+                    editDraft = NeedDraft(id: UUID(), title: snapshot.title, listID: snapshot.listID)
+                    editOutcome = .dismissed
+                    editing = true
+                }
+                .keyboardShortcut("e")
+                Menu("Snooze", systemImage: "clock") {
+                    Section(state == .settled ? "Reopen and snooze until" : "Snooze until") {
+                        SnoozeOptions(perform: perform)
+                    }
+                }
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            let action = ToolbarItem(placement: .primaryAction) {
+                if state == .settled {
+                    Button(TriageAction.unsettle.label, systemImage: TriageAction.unsettle.symbol) {
+                        perform(.unsettle)
+                    }
+                } else {
+                    Button(TriageAction.settle.label, systemImage: TriageAction.settle.symbol) {
+                        perform(.settle)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            // Keep triage in reach when the Duo keyboard shortens the toolbar.
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
+                action.visibilityPriority(.high)
+            } else {
+                action
+            }
+            #else
+            action
+            #endif
+        }
+        .onAppear {
+            if let draft { notes = draft }
+            if planning == nil && !notes.isEmpty {
+                planning = false
+            } else if widthClass == .regular && planning == nil {
+                planning = true
+            }
+        }
+        .onChange(of: widthClass) { _, width in
+            if width == .regular && planning == nil {
+                planning = !inputFocused && !notes.editor.isEditing
+            }
+        }
+        .onChange(of: showsPlan) { _, showing in
+            if !showing && snapshot.messages.isEmpty && state != .settled {
+                inputFocused = true
+            }
+        }
+        .onChange(of: notes.isEmpty) { _, empty in
+            draft = empty ? nil : notes
+        }
+        .sheet(isPresented: $editing, onDismiss: finishEdit) {
+            CaptureSheet(draft: $editDraft, outcome: $editOutcome, mode: .edit)
+        }
+    }
+
+    private var showsPlan: Bool {
+        let hasRoom = widthClass == .regular || (snapshot.messages.isEmpty && heightClass != .compact)
+        return state != .settled && (planning ?? hasRoom)
+    }
+
+    private var threadTitle: some View {
+        HStack(spacing: 10) {
+            Text(snapshot.title)
+                .font((showsPlan ? Font.headline : .title2).weight(.semibold))
+                .lineLimit(showsPlan ? 2 : nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            if state != .settled {
+                Button {
+                    if !showsPlan { inputFocused = false }
+                    planning = !showsPlan
+                } label: {
+                    let noteLabel = snapshot.messages.isEmpty ? "Add note" : "Notes (\(snapshot.messages.count))"
+                    Label(showsPlan ? noteLabel : "Plan", systemImage: showsPlan ? "bubble.left" : "calendar")
+                        .font(.subheadline.weight(.medium))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .fixedSize()
+            }
+        }
+    }
+
+    private var thread: some View {
+        VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(snapshot.title)
-                                .font(.title2.weight(.semibold))
-                                .accessibilityAddTraits(.isHeader)
+                            threadTitle
                             if state == .snoozed, let due = snapshot.dueDate {
                                 HStack(spacing: 12) {
-                                    Label("Snoozed until \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "clock")
+                                    Label("Snoozed until \(snapshot.scheduledAt?.formatted(date: .abbreviated, time: .shortened) ?? due.formatted(date: .abbreviated, time: .omitted))", systemImage: "clock")
                                         .foregroundStyle(.secondary)
                                     Button {
                                         perform(.wake)
@@ -141,58 +249,6 @@ struct ThreadView: View {
                 }
             }
 
-            // On Duo the active search field stretches across both columns.
-            if !searching { inputBar }
-        }
-        .frame(maxWidth: 680)
-        .navigationTitle(titleOffscreen ? snapshot.title : "")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("Edit need", systemImage: "pencil") {
-                    editDraft = NeedDraft(id: UUID(), title: snapshot.title, listID: snapshot.listID)
-                    editOutcome = .dismissed
-                    editing = true
-                }
-                .keyboardShortcut("e")
-                Menu("Snooze", systemImage: "clock") {
-                    Section(state == .settled ? "Reopen and snooze until" : "Snooze until") {
-                        SnoozeOptions(perform: perform)
-                    }
-                }
-            }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-            let action = ToolbarItem(placement: .primaryAction) {
-                if state == .settled {
-                    Button(TriageAction.unsettle.label, systemImage: TriageAction.unsettle.symbol) {
-                        perform(.unsettle)
-                    }
-                } else {
-                    Button(TriageAction.settle.label, systemImage: TriageAction.settle.symbol) {
-                        perform(.settle)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-            }
-            // Keep triage in reach when the Duo keyboard shortens the toolbar.
-            #if compiler(>=6.4)
-            if #available(iOS 27.0, *) {
-                action.visibilityPriority(.high)
-            } else {
-                action
-            }
-            #else
-            action
-            #endif
-        }
-        .onAppear {
-            if let draft { notes = draft }
-        }
-        .onChange(of: notes.isEmpty) { _, empty in
-            draft = empty ? nil : notes
-        }
-        .sheet(isPresented: $editing, onDismiss: finishEdit) {
-            CaptureSheet(draft: $editDraft, outcome: $editOutcome, mode: .edit)
         }
     }
 
