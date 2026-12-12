@@ -73,7 +73,7 @@ struct PlannerTimeline: View {
                 let start = day.interval.start
                 let morning = Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: start)!
                 let target = focus ?? (Calendar.current.isDateInToday(start) ? Date.now : morning)
-                let index = max(0, Int(target.timeIntervalSince(start) / DayPlan.slot) - (focus == nil ? 1 : 4))
+                let index = max(0, Int(target.timeIntervalSince(start) / DayPlan.slot) - (focus == nil ? 1 : 2))
                 if day.slots.indices.contains(index) { proxy.scrollTo(day.slots[index], anchor: .top) }
             }
             .onChange(of: focus) { _, time in
@@ -96,7 +96,7 @@ struct PlannerTimeline: View {
         return Button {
             place(selection, time)
         } label: {
-            HStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
                 Text(time, style: .time)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(hour ? .primary : .secondary)
@@ -104,6 +104,7 @@ struct PlannerTimeline: View {
                     .minimumScaleFactor(0.75)
                     .padding(.trailing, 8)
                     .frame(width: gutter, alignment: .trailing)
+                    .padding(.top, 2)
                 Rectangle().fill(.primary.opacity(hour ? 0.13 : 0.06)).frame(height: 1)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .overlay(alignment: .leading) {

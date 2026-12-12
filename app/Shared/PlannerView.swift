@@ -56,24 +56,31 @@ struct PlannerView: View {
             } else {
                 let today = items.filter { $0.overlaps(plan.interval) }
                 let allDay = today.filter { $0.allDay && ($0.needID == nil || $0.needID != selected?.id) }
-                if !allDay.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            Text("All day").foregroundStyle(.secondary)
-                            ForEach(allDay) { item in
-                                let button = Button { inspect(item) } label: {
-                                    Label(item.title, systemImage: item.needID == nil ? "calendar" : "circle.dotted")
-                                        .lineLimit(2).frame(maxWidth: 350, alignment: .leading)
-                                }
-                                .buttonStyle(.bordered)
-                                if let id = item.needID {
-                                    button.draggable(NeedDrag(id: id))
-                                } else {
-                                    button
+                if let first = allDay.first {
+                    HStack(spacing: 8) {
+                        Text("All day").foregroundStyle(.secondary)
+                        let button = Button { inspect(first) } label: {
+                            Label(first.title, systemImage: first.needID == nil ? "calendar" : "circle.dotted")
+                                .lineLimit(2)
+                        }
+                        .buttonStyle(.bordered)
+                        if let id = first.needID {
+                            button.draggable(NeedDrag(id: id))
+                        } else {
+                            button
+                        }
+                        Spacer(minLength: 0)
+                        if allDay.count > 1 {
+                            Menu("+\(allDay.count - 1) more") {
+                                ForEach(allDay.dropFirst()) { item in
+                                    Button(item.title) { inspect(item) }
                                 }
                             }
-                        }.font(.footnote).padding(.horizontal, 12).padding(.vertical, 4)
+                            .fixedSize()
+                            .foregroundStyle(.tint)
+                        }
                     }
+                    .font(.footnote).padding(.horizontal, 12).padding(.vertical, 4)
                 }
                 PlannerTimeline(day: plan, blocks: today, selection: selected?.id,
                                 focus: selected?.scheduledAt.flatMap { sameDay($0) ? $0 : nil },
@@ -412,7 +419,7 @@ struct PlannerView: View {
         if selected == nil { return "\(action) a time to choose a need" }
         let verb = selected?.scheduledAt == nil ? "plan" : "move"
         if planner.weekView { return "\(action) a free time to \(verb) · 30 min" }
-        return selected?.scheduledAt == nil ? "\(action) a slot or drag a need" : "Drag to a time or day · 30 min"
+        return selected?.scheduledAt == nil ? "\(action) or drag · 30 min" : "Drag to a time or day · 30 min"
     }
 
     private var suggestedTime: Date {
