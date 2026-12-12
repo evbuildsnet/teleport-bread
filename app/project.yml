@@ -76,7 +76,7 @@ targets:
         NSRemindersUsageDescription: "Teleport Bread is a triage surface over your existing reminders."
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ev.teleportbread.app

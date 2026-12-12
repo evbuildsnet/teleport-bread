@@ -1,14 +1,18 @@
 import InboxCore
 import SwiftUI
 
-/// The main surface: the need's note rendered as a log of messages.
-/// Appending is the primary action; editing or deleting a past message is
-/// available on long-press, by explicit user request.
 struct ThreadView: View {
     @Environment(AppModel.self) private var model
-    let reminderID: String
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let snapshot: ReminderSnapshot
+    @Binding var draft: MessageComposer?
+    let perform: (TriageAction) -> Void
 
-    @State private var composer = MessageComposer()
+    @State private var newNote = MessageComposer()
+    @State private var editor = MessageComposer()
+    private var composer: MessageComposer { editor.isEditing ? editor : newNote }
+    @State private var titleOffscreen = false
     @FocusState private var inputFocused: Bool
 
     // Title/list edit sheet (reuses the compose sheet in edit mode).
@@ -16,20 +20,30 @@ struct ThreadView: View {
     @State private var editDraft = NeedDraft(id: UUID(), title: "", listID: nil)
     @State private var editOutcome: ComposeOutcome = .dismissed
 
-    private var snapshot: ReminderSnapshot? { model.snapshot(id: reminderID) }
+    private var state: NeedState { model.state(of: snapshot.id) ?? .inbox }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
-                        Text(snapshot?.title ?? "")
-                            .font(.title2.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.bottom, 8)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(snapshot.title)
+                                .font(.title2.weight(.semibold))
+                                .accessibilityAddTraits(.isHeader)
+                            if state == .snoozed, let due = snapshot.dueDate {
+                                Label("Snoozed until \(due.formatted(date: .abbreviated, time: .omitted))", systemImage: "clock")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.tint)
+                            } else {
+                                NeedMetadata(snapshot: snapshot)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 12)
 
-                        let messages = snapshot?.messages ?? []
-                        if messages.isEmpty {
+                        let messages = snapshot.messages
+                        if messages.isEmpty && state != .settled {
                             Text("Leave a thought for your future self.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -37,7 +51,7 @@ struct ThreadView: View {
                                 .padding(.top, 40)
                         }
                         ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
-                            VStack(alignment: .trailing, spacing: 2) {
+                            HStack(alignment: .bottom, spacing: 0) {
                                 SelectableText(text: message)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 10)
@@ -47,7 +61,7 @@ struct ThreadView: View {
                                     )
                                 Menu {
                                     Button {
-                                        composer.beginEditing(index, message)
+                                        editor.beginEditing(index, message)
                                         inputFocused = true
                                     } label: {
                                         Label("Edit", systemImage: "pencil")
@@ -58,65 +72,93 @@ struct ThreadView: View {
                                         Label("Copy", systemImage: "doc.on.doc")
                                     }
                                     Button(role: .destructive) {
-                                        guard let snapshot else { return }
                                         Task { await model.deleteMessage(at: index, in: snapshot) }
                                     } label: {
                                         Label("Delete", systemImage: "trash")
                                     }
                                 } label: {
-                                    // Small glyph, generous target: the hit
-                                    // area grows leftwards so the dots stay
-                                    // tucked under the bubble's corner.
                                     Image(systemName: "ellipsis")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(.quaternary)
-                                        .frame(width: 28, height: 22)
-                                        .padding(.leading, 20)
-                                        .padding(.vertical, 5)
+                                        .font(.body.weight(.bold))
+                                        .foregroundStyle(.primary.opacity(0.7))
+                                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                        .frame(width: 44, height: 44)
                                         .contentShape(Rectangle())
                                 }
                                 .tint(.primary)
                                 .accessibilityLabel("Message actions")
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                             .id(index)
                         }
                     }
-                    .padding()
+                    .padding(.leading, 20)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 16)
                 }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top > 48
+                } action: { _, scrolled in
+                    titleOffscreen = scrolled
+                }
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .defaultScrollAnchor(.top, for: .alignment)
                 .scrollDismissesKeyboard(.interactively)
                 // Tap anywhere outside the composer to put the keyboard away.
                 .simultaneousGesture(TapGesture().onEnded { inputFocused = false })
-                .onChange(of: snapshot?.messages.count ?? 0) { _, count in
+                .onChange(of: snapshot.messages.count) { _, count in
                     guard count > 0 else { return }
                     withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) }
                 }
                 .onAppear {
-                    let count = snapshot?.messages.count ?? 0
+                    let count = snapshot.messages.count
                     guard count > 0 else { return }
                     proxy.scrollTo(count - 1, anchor: .bottom)
                 }
             }
 
-            banner
             inputBar
         }
+        .frame(maxWidth: 680)
+        .navigationTitle(titleOffscreen ? snapshot.title : "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        // Deliberately no Settle here: completing a need is only ever the
-        // swipe gesture in the list, to build the habit.
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    guard let snapshot else { return }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("Edit need", systemImage: "pencil") {
                     editDraft = NeedDraft(id: UUID(), title: snapshot.title, listID: snapshot.listID)
                     editOutcome = .dismissed
                     editing = true
-                } label: {
-                    Image(systemName: "pencil")
                 }
-                .accessibilityLabel("Edit need")
+                .keyboardShortcut("e")
+                Menu("Snooze", systemImage: "clock") {
+                    ForEach(TriageAction.snoozeMenu) { action in
+                        Button {
+                            perform(action)
+                        } label: {
+                            Label(action.label, systemImage: action.symbol)
+                            if case .snooze(let preset) = action {
+                                let date = InboxEngine().snoozeDate(preset, from: .now)
+                                Text(date, format: .dateTime.weekday().month().day())
+                            }
+                        }
+                    }
+                }
             }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarItem(placement: .primaryAction) {
+                let primary = TriageAction.primary(for: state)
+                if state == .inbox {
+                    Button(primary.label, systemImage: primary.symbol) { perform(primary) }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button(primary.label) { perform(primary) }
+                }
+            }
+        }
+        .onAppear {
+            if let draft { newNote = draft }
+        }
+        .onChange(of: newNote.draft) { _, text in
+            draft = text.isEmpty ? nil : newNote
         }
         .sheet(isPresented: $editing, onDismiss: finishEdit) {
             CaptureSheet(draft: $editDraft, outcome: $editOutcome, mode: .edit)
@@ -124,7 +166,7 @@ struct ThreadView: View {
     }
 
     private func finishEdit() {
-        guard editOutcome == .sent, let snapshot else { return }
+        guard editOutcome == .sent else { return }
         Task {
             // A failed write re-opens the sheet with the edit intact rather
             // than silently reverting the title.
@@ -135,94 +177,58 @@ struct ThreadView: View {
         }
     }
 
-    // MARK: Banner (parity with Mac: appending to a snoozed/settled need
-    // shouldn't be a surprise)
-
-    @ViewBuilder private var banner: some View {
-        if let snapshot {
-            if model.state(of: snapshot.id) == .settled || snapshot.isCompleted {
-                bannerRow("This need is settled.", button: "Un-settle") {
-                    Task { await model.unsettle(snapshot) }
-                }
-            } else if model.state(of: snapshot.id) == .snoozed, let due = snapshot.dueDate {
-                bannerRow("Snoozed until \(due.formatted(.dateTime.weekday(.wide).month().day())).", button: "Wake") {
-                    Task { await model.wake(snapshot) }
-                }
-            }
-        }
-    }
-
-    private func bannerRow(_ text: String, button: String, action: @escaping () -> Void) -> some View {
-        HStack {
-            Text(text)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button(button, action: action)
-                .buttonStyle(.plain)
-                .foregroundStyle(.tint)
-        }
-        .font(.footnote.weight(.medium))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 4)
-    }
-
-    // MARK: Composer
-
-    /// Multiline composer with the send control anchored to the bottom edge.
     private var inputBar: some View {
         @Bindable var composer = composer
-        return VStack(alignment: .leading, spacing: 8) {
+        let empty = composer.sanitizedDraft.isEmpty
+        let short = heightClass == .compact || typeSize.isAccessibilitySize
+        return VStack(spacing: 0) {
             if composer.isEditing {
-                HStack(spacing: 6) {
-                    Image(systemName: "pencil")
-                    Text("Editing note")
+                HStack {
+                    Label("Editing note", systemImage: "pencil")
                     Spacer()
                     Button {
                         composer.cancelEditing()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44)
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel("Cancel editing")
+                    .keyboardShortcut(.cancelAction)
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
-            TextField("Message to your future self", text: $composer.draft, axis: .vertical)
-                .lineLimit(1...8)
-                .focused($inputFocused)
-            HStack {
-                Spacer()
-                Button(action: send) {
+            HStack(alignment: .bottom, spacing: 4) {
+                TextField("Message to your future self", text: $composer.draft,
+                          prompt: Text("Add a note").foregroundColor(Color(uiColor: .secondaryLabel)), axis: .vertical)
+                    .accessibilityIdentifier("noteField")
+                    .lineLimit(1...(short ? 2 : 5))
+                    .focused($inputFocused)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44)
+                Button {
+                    composer.send(to: snapshot, via: model)
+                } label: {
                     Image(systemName: composer.isEditing ? "checkmark" : "arrow.up")
                         .font(.body.weight(.semibold))
-                        .frame(width: 34, height: 34)
-                        .background(composer.sanitizedDraft.isEmpty ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.tint), in: Circle())
-                        .foregroundStyle(composer.sanitizedDraft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(width: 36, height: 36)
+                        .background(empty ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.tint), in: Circle())
+                        .foregroundStyle(empty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(composer.sanitizedDraft.isEmpty)
+                .disabled(empty)
                 .accessibilityLabel(composer.isEditing ? "Save message" : "Append message")
+                .keyboardShortcut(.return, modifiers: .command)
             }
         }
-        .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
     }
-
-    private func send() {
-        guard let snapshot else { return }
-        composer.send(to: snapshot, via: model)
-    }
-}
-
-#Preview("Thread") {
-    NavigationStack {
-        ThreadView(reminderID: "1")
-    }
-    .environment(AppModel.preview())
 }

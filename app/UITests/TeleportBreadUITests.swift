@@ -3,10 +3,11 @@ import XCTest
 /// Each test creates its own uniquely named reminder through the capture UI
 /// and settles it at the end, so runs don't depend on seed data or a clean
 /// simulator and don't accumulate rows.
+@MainActor
 final class TeleportBreadUITests: XCTestCase {
     var app: XCUIApplication!
 
-    override func setUp() {
+    override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launch()
@@ -133,10 +134,16 @@ final class TeleportBreadUITests: XCTestCase {
         capture(title)
 
         item(title).tap()
-        let field = app.textFields["Message to your future self"]
+        let field = app.descendants(matching: .any)["noteField"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(message)
+
+        // The note belongs to this need even while it is still a draft.
+        app.navigationBars.buttons["Inbox"].tap()
+        item(title).tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, message)
         app.buttons["Append message"].tap()
         XCTAssertTrue(bubble(message).waitForExistence(timeout: 5),
                       "appended message should render in the thread")
@@ -155,10 +162,9 @@ final class TeleportBreadUITests: XCTestCase {
         XCTAssertTrue(bubble(message).waitForExistence(timeout: 5),
                       "appended message should survive a cold relaunch via EventKit")
 
-        // Cleanup: back to the list, settle via the swipe gesture (the only way).
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(scrollTo(item(title)))
-        swipeAndTap(title, action: "Settle")
+        app.navigationBars.buttons["Settle"].tap()
+        XCTAssertTrue(app.navigationBars.buttons["Un-settle"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Inbox"].tap()
         XCTAssertTrue(waitForDisappearance(of: item(title)))
     }
 }

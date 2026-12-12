@@ -4,7 +4,10 @@ import SwiftUI
 struct InboxView: View {
     @Environment(AppModel.self) private var model
 
-    @State private var path: [String] = []
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selection: String?
+    @State private var noteDrafts: [String: MessageComposer] = [:]
     @State private var snoozeTarget: ReminderSnapshot?
     @State private var datePickTarget: ReminderSnapshot?
     @State private var showFilter = false
@@ -25,12 +28,6 @@ struct InboxView: View {
     @State private var pullArmed = false
     private let pullThreshold: CGFloat = 96
 
-    /// Swipe actions follow row height. Below ~66pt iOS 26 draws them as
-    /// wide icon+text capsules that eat half the row; from there on it
-    /// stacks a round icon over a small label (~⅓ of the row), and the icon
-    /// is only near-circular from ~74pt. 12pt padding → 74pt rows.
-    static let inboxRowPadding: CGFloat = 12
-
     private var drafts: [NeedDraft] { model.visibleDrafts }
     private var inbox: [ReminderSnapshot] { model.visibleInbox }
     private var snoozed: [ReminderSnapshot] { model.visibleSnoozed }
@@ -41,8 +38,8 @@ struct InboxView: View {
 
     var body: some View {
         @Bindable var model = model
-        NavigationStack(path: $path) {
-            List {
+        NavigationSplitView {
+            List(selection: $selection) {
                 ForEach(drafts) { draftRow($0) }
                 inboxSection
                 if !snoozed.isEmpty {
@@ -74,32 +71,29 @@ struct InboxView: View {
             }
             .overlay(alignment: .top) { pullHint }
             .sensoryFeedback(.impact(weight: .light), trigger: pullArmed) { _, armed in armed }
-            .toolbar(.hidden, for: .navigationBar)
-            .searchable(text: $model.searchText, prompt: "Search")
-            .toolbar {
-                ToolbarItem(placement: .bottomBar) {
-                    Button {
-                        showFilter = true
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                    }
-                    .accessibilityLabel("Filter lists")
+            .navigationTitle("Inbox")
+            .toolbarTitleDisplayMode(widthClass == .regular ? .inline : .inlineLarge)
+            .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
+            .searchable(text: $model.searchText, placement: widthClass == .regular
+                ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "Search")
+            .toolbar { inboxToolbar }
+        } detail: {
+            if let selection, let snapshot = model.snapshot(id: selection) {
+                ThreadView(snapshot: snapshot, draft: $noteDrafts[selection]) {
+                    perform($0, on: snapshot)
                 }
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-                DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) {
-                    Button {
-                        compose(model.newDraft())
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .accessibilityLabel("New need")
+                .id(selection)
+            } else {
+                ContentUnavailableView {
+                    Label("Select a need", systemImage: "text.bubble")
+                } actions: {
+                    newButton.buttonStyle(.borderedProminent)
                 }
             }
-            .navigationDestination(for: String.self) { id in
-                ThreadView(reminderID: id)
-            }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: selection.flatMap { model.snapshot(id: $0) }) { _, current in
+            if current == nil { selection = nil }
         }
         .sheet(isPresented: $composing, onDismiss: finishCompose) {
             CaptureSheet(draft: $draft, outcome: $composeOutcome, mode: .create)
@@ -128,6 +122,39 @@ struct InboxView: View {
         .sensoryFeedback(.success, trigger: model.triageCount)
     }
 
+    @ToolbarContentBuilder private var inboxToolbar: some ToolbarContent {
+        if widthClass == .regular {
+            ToolbarItemGroup(placement: .primaryAction) {
+                filterButton
+                newButton
+            }
+        } else {
+            ToolbarItem(placement: .bottomBar) { filterButton }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            DefaultToolbarItem(kind: .search, placement: .bottomBar)
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) { newButton }
+        }
+    }
+
+    private var newButton: some View {
+        Button("New need", systemImage: "square.and.pencil") {
+            compose(model.newDraft())
+        }
+        .keyboardShortcut("n")
+    }
+
+    private var filterButton: some View {
+        Button {
+            showFilter = true
+        } label: {
+            Image(systemName: model.selectedListIDs == nil
+                ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+        }
+        .accessibilityLabel("Filter lists")
+        .accessibilityValue(model.selectedListIDs.map { "\($0.count) selected" } ?? "All lists")
+    }
+
     /// Rides in the overscroll area: fades in with the pull, flips copy when armed.
     private var pullHint: some View {
         VStack(spacing: 6) {
@@ -138,6 +165,7 @@ struct InboxView: View {
         }
         .foregroundStyle(pullArmed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
         .padding(.top, 8)
+        .accessibilityHidden(!pullArmed)
         .opacity(pullProgress)
         .scaleEffect(0.9 + 0.1 * pullProgress)
         .animation(.snappy(duration: 0.2), value: pullArmed)
@@ -183,8 +211,10 @@ struct InboxView: View {
     }
 
     private var inboxRows: some View {
-        ForEach(Array(inbox.enumerated()), id: \.element.id) { index, snapshot in
-            row(snapshot, in: .inbox, isLast: index == inbox.count - 1)
+        let items = inbox
+        let showList = items.contains { $0.listID != items.first?.listID }
+        return ForEach(items) { snapshot in
+            row(snapshot, in: .inbox, isLast: snapshot.id == items.last?.id, showList: showList)
         }
     }
 
@@ -199,17 +229,24 @@ struct InboxView: View {
         }
     }
 
-    private func row(_ snapshot: ReminderSnapshot, in placement: NeedState, isLast: Bool = false) -> some View {
+    private func row(
+        _ snapshot: ReminderSnapshot, in placement: NeedState,
+        isLast: Bool = false, showList: Bool = true
+    ) -> some View {
         let compact = placement != .inbox
-        return Button {
-            path.append(snapshot.id)
-        } label: {
-            Text(snapshot.title)
-                .font(compact ? .subheadline : .body)
-                .lineLimit(2)
-                .foregroundStyle(compact ? .secondary : .primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, compact ? 0 : Self.inboxRowPadding)
+        let metadata = NeedMetadata(snapshot: snapshot, showList: showList)
+        return NavigationLink(value: snapshot.id) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(snapshot.title)
+                    .font(compact ? .subheadline : .body.weight(.medium))
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                    .foregroundStyle(placement == .settled ? .secondary : .primary)
+                metadata
+            }
+            .padding(.vertical, compact ? 0 : 2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(snapshot.title)
+            .accessibilityValue(metadata.description)
         }
         .listRowSeparator(.hidden, edges: .top)
         .listRowSeparator(compact || isLast ? .hidden : .visible, edges: .bottom)
@@ -218,10 +255,8 @@ struct InboxView: View {
             primaryButton(for: placement, snapshot)
             if placement != .snoozed { snoozeButton(snapshot) }
         }
-        // Settle stays swipe-only on inbox rows (habit by design); the menu
-        // offers it only where swiping already means something else.
         .contextMenu {
-            TriageMenuItems(state: placement, includePrimary: placement != .inbox) {
+            TriageMenuItems(state: placement) {
                 perform($0, on: snapshot)
             }
         }
@@ -292,12 +327,15 @@ struct InboxView: View {
                     Rectangle()
                         .fill(tint.opacity(0.35))
                         .frame(height: 1)
-                    Image(systemName: open ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
+                    if !model.isSearching {
+                        Image(systemName: open ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                    }
                 }
                 .foregroundStyle(tint)
                 .padding(.vertical, 8)
             }
+            .disabled(model.isSearching)
             .listRowSeparator(.hidden)
             if open {
                 content()
@@ -332,12 +370,13 @@ struct SnoozeDateSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
+            ScrollView {
                 DatePicker("Snooze until", selection: $date, in: Date.now..., displayedComponents: .date)
                     .datePickerStyle(.graphical)
-                Spacer(minLength: 0)
+                    .padding(.horizontal)
             }
-            .padding(.horizontal)
+            .navigationTitle("Snooze until")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -347,10 +386,12 @@ struct SnoozeDateSheet: View {
                         onPick(date)
                         dismiss()
                     }
+                    .buttonStyle(.borderedProminent)
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemBackground))
+        .presentationDetents([.height(460), .large])
         .presentationDragIndicator(.visible)
     }
 }
@@ -359,4 +400,65 @@ enum ComposeOutcome { case dismissed, discarded, sent }
 
 #Preview("Inbox") {
     InboxView().environment(AppModel.preview()).environment(VersionGate())
+}
+
+struct NeedMetadata: View {
+    let snapshot: ReminderSnapshot
+    let showList: Bool
+    private let count: Int
+
+    init(snapshot: ReminderSnapshot, showList: Bool = true) {
+        self.snapshot = snapshot
+        self.showList = showList
+        self.count = snapshot.messages.count
+    }
+
+    private var overdue: Bool {
+        guard !snapshot.isCompleted, let due = snapshot.dueDate else { return false }
+        return due < Calendar.current.startOfDay(for: .now)
+    }
+
+    private var date: String {
+        if snapshot.isCompleted { return "Settled" }
+        guard let due = snapshot.dueDate else { return "" }
+        let calendar = Calendar.current
+        if calendar.isDateInToday(due) { return "Today" }
+        if calendar.isDateInTomorrow(due) { return "Tomorrow" }
+        if calendar.isDateInYesterday(due) { return "Yesterday" }
+        let formatted = calendar.isDate(due, equalTo: .now, toGranularity: .year)
+            ? due.formatted(.dateTime.month().day())
+            : due.formatted(date: .abbreviated, time: .omitted)
+        return due < .now ? "Due \(formatted)" : formatted
+    }
+
+    var description: String {
+        var values = [date, snapshot.listTitle]
+        if count > 0 { values.append(count == 1 ? "1 note" : "\(count) notes") }
+        return values.joined(separator: ", ")
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(date)
+                .foregroundStyle(overdue ? Color(uiColor: .systemBrown) : .primary.opacity(0.68))
+                .layoutPriority(1)
+            if showList {
+                Text("·")
+                Text(snapshot.listTitle)
+            }
+            if count > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left")
+                    Text("\(count)")
+                }
+                .padding(.leading, 4)
+                .layoutPriority(1)
+            }
+        }
+        .lineLimit(1)
+        .font(.footnote)
+        .foregroundStyle(.primary.opacity(0.68))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(description)
+    }
 }

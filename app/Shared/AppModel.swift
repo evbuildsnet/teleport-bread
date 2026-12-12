@@ -35,7 +35,7 @@ final class AppModel {
     var selectedListIDs: Set<String>? {
         didSet {
             persistSelection()
-            guard oldValue != selectedListIDs else { return }
+            guard phase == .ready, oldValue != selectedListIDs else { return }
             Task { await refresh() }
         }
     }
@@ -63,11 +63,15 @@ final class AppModel {
         // resolves instantly with no prompt, and it gives the source its
         // activation hook (e.g. simulator seeding) on every path.
         if !source.isAuthorized { phase = .needsAccess }
-        phase = await source.requestAccess() ? .ready : .denied
-        guard phase == .ready else { return }
+        guard await source.requestAccess() else {
+            phase = .denied
+            return
+        }
 
         restoreSelection()
-        await refresh()
+        // Keep the loading screen until the first snapshot is available.
+        await performRefresh()
+        phase = .ready
 
         // Refresh when the source changes underneath us, and on day rollover
         // (an item due "Today" becomes overdue at midnight without any store
@@ -118,13 +122,15 @@ final class AppModel {
     private func performRefresh() async {
         let filter = activeListFilter()
         let sections = engine.sections(from: await source.fetchIncomplete(inLists: filter), today: .now)
-        inbox = sections.inbox
-        snoozed = sections.snoozed
-
         let recent = Calendar.current.date(byAdding: .day, value: -14, to: .now)!
-        settled = await source.fetchCompleted(after: recent, inLists: filter)
+        let completed = await source.fetchCompleted(after: recent, inLists: filter)
             .filter { $0.dueDate != nil }
             .sorted { ($0.completionDate ?? .distantPast) > ($1.completionDate ?? .distantPast) }
+
+        // Publish together so a selected need never vanishes between sections.
+        inbox = sections.inbox
+        snoozed = sections.snoozed
+        settled = completed
     }
 
     /// nil = all lists. Stale persisted IDs (deleted lists) fall back to all.

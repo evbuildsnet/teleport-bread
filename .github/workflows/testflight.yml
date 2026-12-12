@@ -28,7 +28,8 @@ concurrency:
 
 jobs:
   upload:
-    runs-on: macos-26
+    # Duo needs the iOS 27.1+ SDK to fill both displays.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
