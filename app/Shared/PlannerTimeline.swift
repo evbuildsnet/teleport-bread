@@ -92,6 +92,7 @@ struct PlannerTimeline: View {
     private func slot(_ time: Date, occupied: Bool) -> some View {
         let highlighted = hovering == time || pointer == time
         let hour = Calendar.current.component(.minute, from: time) == 0
+        let past = time.addingTimeInterval(DayPlan.slot) <= .now
         return Button {
             place(selection, time)
         } label: {
@@ -113,7 +114,7 @@ struct PlannerTimeline: View {
                     }
             }
             .frame(height: rowHeight)
-            .background(highlighted ? Color.accentColor.opacity(0.12) : Color.clear)
+            .background(highlighted ? Color.accentColor.opacity(0.12) : past ? Color.secondary.opacity(0.06) : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -137,7 +138,9 @@ struct PlannerTimeline: View {
                 Image(systemName: event ? "calendar" : "circle.dotted")
                     .foregroundStyle(selected ? .white : color).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(block.title).lineLimit(event ? 2 : 1)
+                    Text(block.title)
+                        .lineLimit(event ? 2 : 1)
+                        .minimumScaleFactor(0.86)
                     if event && block.interval.duration >= 2700 {
                         Text((block.interval.start..<block.interval.end).formatted(.interval.hour().minute()))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)

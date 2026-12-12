@@ -321,7 +321,13 @@ struct PlannerView: View {
             .layoutPriority(1)
             if !suggestions.isEmpty && openings.count > suggestions.count {
                 Button { expandedDay = expanded ? nil : day } label: {
-                    icon(expanded ? "chevron.up" : "ellipsis")
+                    if expanded {
+                        icon("chevron.up")
+                    } else {
+                        Text("+\(openings.count - suggestions.count)")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(.tint)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
                 }
                 .fixedSize()
                 .accessibilityLabel(expanded ? "Fewer times" : "All free times")
@@ -406,7 +412,7 @@ struct PlannerView: View {
         if selected == nil { return "\(action) a time to choose a need" }
         let verb = selected?.scheduledAt == nil ? "plan" : "move"
         if planner.weekView { return "\(action) a free time to \(verb) · 30 min" }
-        return selected?.scheduledAt == nil ? "\(action) a 30 min slot" : "\(action) a slot or drag to a day"
+        return selected?.scheduledAt == nil ? "\(action) a slot or drag a need" : "Drag to a time or day · 30 min"
     }
 
     private var suggestedTime: Date {
