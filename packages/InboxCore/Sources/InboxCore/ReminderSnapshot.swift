@@ -11,6 +11,8 @@ public struct ReminderSnapshot: Identifiable, Hashable, Sendable {
     /// Normalized to start of day; nil means the reminder is undated and is
     /// excluded from the app by design.
     public let dueDate: Date?
+    /// Timed Reminders only. Midnight is distinct from a date without a time.
+    public let scheduledAt: Date?
     public let isCompleted: Bool
     public let completionDate: Date?
     public let creationDate: Date?
@@ -23,6 +25,7 @@ public struct ReminderSnapshot: Identifiable, Hashable, Sendable {
         listColorHex: String? = nil,
         title: String,
         dueDate: Date?,
+        scheduledAt: Date? = nil,
         isCompleted: Bool = false,
         completionDate: Date? = nil,
         creationDate: Date? = nil,
@@ -34,6 +37,7 @@ public struct ReminderSnapshot: Identifiable, Hashable, Sendable {
         self.listColorHex = listColorHex
         self.title = title
         self.dueDate = dueDate
+        self.scheduledAt = scheduledAt
         self.isCompleted = isCompleted
         self.completionDate = completionDate
         self.creationDate = creationDate
@@ -48,6 +52,7 @@ public struct ReminderSnapshot: Identifiable, Hashable, Sendable {
         listTitle: String? = nil,
         title: String? = nil,
         dueDate: Date?? = nil,
+        scheduledAt: Date?? = nil,
         isCompleted: Bool? = nil,
         completionDate: Date?? = nil,
         note: String?? = nil
@@ -59,6 +64,7 @@ public struct ReminderSnapshot: Identifiable, Hashable, Sendable {
             listColorHex: listColorHex,
             title: title ?? self.title,
             dueDate: dueDate ?? self.dueDate,
+            scheduledAt: scheduledAt ?? self.scheduledAt,
             isCompleted: isCompleted ?? self.isCompleted,
             completionDate: completionDate ?? self.completionDate,
             creationDate: creationDate,

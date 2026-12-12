@@ -1,7 +1,7 @@
 import InboxCore
 import SwiftUI
 
-/// Half-height sheet used both to create a need and to edit its title/list.
+/// Sheet used both to create a need and to edit its title/list.
 /// Create mode: Discard clears the draft; send creates; swipe-down stashes the
 /// draft (see InboxView). Edit mode: Cancel and swipe-down both leave the
 /// need untouched.
@@ -14,10 +14,13 @@ struct CaptureSheet: View {
     @Binding var outcome: ComposeOutcome
     let mode: Mode
     @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var canSend: Bool {
         !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    private var discarding: Bool { mode == .create && canSend }
 
     private var selectedList: ListOption? {
         model.listOptions.first { $0.id == draft.listID } ?? model.listOptions.first
@@ -25,73 +28,93 @@ struct CaptureSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                // Wraps long titles; Enter still submits (a vertical-axis field
-                // would otherwise insert a newline).
-                TextField("What do you need?", text: $draft.title, axis: .vertical)
-                    .lineLimit(1...6)
-                    .font(.title3)
-                    .focused($focused)
-                    .submitLabel(mode == .create ? .send : .done)
-                    .onSubmit(send)
-                    .onChange(of: draft.title) { _, value in
-                        guard value.contains("\n") else { return }
-                        draft.title = value.replacingOccurrences(of: "\n", with: " ")
-                        send()
-                    }
-                    .accessibilityLabel("Need title")
-                    .accessibilityIdentifier("needTitleField")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    // Wraps long titles; Enter still submits (a vertical-axis field
+                    // would otherwise insert a newline).
+                    TextField("What do you need?", text: $draft.title, axis: .vertical)
+                        .lineLimit(1...6)
+                        .font(.title3)
+                        .focused($focused)
+                        .submitLabel(mode == .create ? .send : .done)
+                        .onSubmit(send)
+                        .onChange(of: draft.title) { _, value in
+                            guard value.contains("\n") else { return }
+                            draft.title = value.replacingOccurrences(of: "\n", with: " ")
+                            send()
+                        }
+                        .accessibilityLabel("Need title")
+                        .accessibilityIdentifier("needTitleField")
 
-                if !model.listOptions.isEmpty {
-                    Menu {
-                        ForEach(model.listOptions) { option in
-                            Button {
-                                draft.listID = option.id
-                            } label: {
-                                if option.id == selectedList?.id {
-                                    Label(option.title, systemImage: "checkmark")
-                                } else {
-                                    Text(option.title)
+                    if !model.listOptions.isEmpty {
+                        Menu {
+                            ForEach(model.listOptions) { option in
+                                Button {
+                                    draft.listID = option.id
+                                } label: {
+                                    if option.id == selectedList?.id {
+                                        Label(option.title, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.title)
+                                    }
                                 }
                             }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(Color(hexString: selectedList?.colorHex) ?? .accentColor)
+                                    .frame(width: 10, height: 10)
+                                Text(selectedList?.title ?? "")
+                                    .lineLimit(2)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("Save to list:")
-                                .foregroundStyle(.secondary)
-                            Text(selectedList?.title ?? "")
-                                .fontWeight(.medium)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .font(.footnote)
+                        .tint(.primary)
+                        .accessibilityLabel("Save to list")
+                        .accessibilityValue(selectedList?.title ?? "")
                     }
-                    .tint(.primary)
-                    .accessibilityLabel("Save to list")
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+            .scrollBounceBehavior(.basedOnSize)
+            .navigationTitle(mode == .create ? "New need" : "Edit need")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(mode == .create ? "Discard" : "Cancel", role: .destructive) {
+                    Button(discarding ? "Discard" : "Cancel", role: discarding ? .destructive : .cancel) {
                         outcome = .discarded
                         dismiss()
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
+                let confirmation = ToolbarItem(placement: .confirmationAction) {
                     Button(action: send) {
-                        Image(systemName: mode == .create ? "paperplane.fill" : "checkmark")
+                        Image(systemName: mode == .create ? "arrow.up" : "checkmark")
                     }
+                    .buttonStyle(.borderedProminent)
                     .disabled(!canSend)
                     .accessibilityLabel(mode == .create ? "Create need" : "Save need")
                 }
+                // Keep both sheet actions in the header, clear of the camera.
+                #if compiler(>=6.4)
+                if #available(iOS 27.1, *) {
+                    confirmation.axisBehavior(.horizontalOnly)
+                } else {
+                    confirmation
+                }
+                #else
+                confirmation
+                #endif
             }
             .onAppear { focused = true }
         }
-        .presentationDetents([.medium])
+        .presentationBackground(Color(uiColor: .systemBackground))
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(200)])
         .presentationDragIndicator(.visible)
     }
 
@@ -137,7 +160,7 @@ struct FilterSheet: View {
                     }
                 }
             }
-            .navigationTitle("Sources")
+            .navigationTitle("Filter lists")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -145,6 +168,7 @@ struct FilterSheet: View {
                 }
             }
         }
+        .presentationBackground(Color(uiColor: .systemBackground))
         .presentationDetents([.medium, .large])
     }
 }

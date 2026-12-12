@@ -74,6 +74,15 @@ public struct InboxEngine: Sendable {
         }
     }
 
+    /// Prefer Tomorrow when it coincides with the weekend or next week.
+    public func snoozeOptions(from today: Date) -> [(preset: SnoozePreset, date: Date)] {
+        var seen = Set<Date>()
+        return SnoozePreset.allCases.compactMap { preset in
+            let date = snoozeDate(preset, from: today)
+            return seen.insert(date).inserted ? (preset, date) : nil
+        }.sorted { $0.date < $1.date }
+    }
+
     private func next(weekday: Int, strictlyAfter day: Date) -> Date {
         var components = DateComponents()
         components.weekday = weekday

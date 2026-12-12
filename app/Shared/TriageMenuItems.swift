@@ -6,23 +6,34 @@ import SwiftUI
 /// every surface stays in step.
 struct TriageMenuItems: View {
     let state: NeedState
-    /// iOS inbox rows omit the primary verb: settling is deliberately
-    /// swipe-only on mobile, to build the habit.
-    var includePrimary = true
     let perform: (TriageAction) -> Void
 
     var body: some View {
-        if includePrimary {
-            let primary = TriageAction.primary(for: state)
-            Button("\(primary.label) need", systemImage: primary.symbol) {
-                perform(primary)
-            }
+        let primary = TriageAction.primary(for: state)
+        Button("\(primary.label) need", systemImage: primary.symbol) {
+            perform(primary)
         }
         Menu("Snooze") {
-            ForEach(TriageAction.snoozeMenu) { action in
-                if action == .snoozePickDate { Divider() }
-                Button(action.label, systemImage: action.symbol) { perform(action) }
+            SnoozeOptions(perform: perform)
+        }
+    }
+}
+
+struct SnoozeOptions: View {
+    let perform: (TriageAction) -> Void
+
+    var body: some View {
+        ForEach(InboxEngine().snoozeOptions(from: .now), id: \.preset) { option in
+            Button {
+                perform(.snooze(option.preset))
+            } label: {
+                Label(option.preset.label, systemImage: "clock")
+                Text(option.date, format: .dateTime.weekday().month().day())
             }
+        }
+        Divider()
+        Button(TriageAction.snoozePickDate.label, systemImage: "calendar") {
+            perform(.snoozePickDate)
         }
     }
 }

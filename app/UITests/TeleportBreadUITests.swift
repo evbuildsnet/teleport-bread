@@ -3,10 +3,11 @@ import XCTest
 /// Each test creates its own uniquely named reminder through the capture UI
 /// and settles it at the end, so runs don't depend on seed data or a clean
 /// simulator and don't accumulate rows.
+@MainActor
 final class TeleportBreadUITests: XCTestCase {
     var app: XCUIApplication!
 
-    override func setUp() {
+    override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launch()
@@ -59,6 +60,12 @@ final class TeleportBreadUITests: XCTestCase {
         app.cells.containing(NSPredicate(format: "label == %@", title)).firstMatch
     }
 
+    private func returnToInbox() {
+        // The Duo presents Back in the side toolbar instead of a navigation bar.
+        let back = app.buttons["BackButton"]
+        (back.exists ? back : app.navigationBars.buttons["Inbox"]).tap()
+    }
+
     private func swipeAndTap(_ title: String, action: String) {
         cell(title).swipeLeft()
         let button = app.buttons[action]
@@ -86,7 +93,7 @@ final class TeleportBreadUITests: XCTestCase {
 
         let field = app.descendants(matching: .any)["needTitleField"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "releasing past the threshold should open compose")
-        app.buttons["Discard"].tap()
+        app.buttons["Cancel"].tap()
     }
 
     func testCaptureThenSettleRemovesFromInbox() {
@@ -127,25 +134,73 @@ final class TeleportBreadUITests: XCTestCase {
         XCTAssertTrue(waitForDisappearance(of: item(title)))
     }
 
+    func testPlanFromTimelinePersistsAndCanBeCleared() {
+        let title = unique("UITest plan")
+        capture(title)
+        item(title).tap()
+        app.buttons["planner-tomorrow"].tap()
+        let slot = app.buttons["slot-10-30"]
+        XCTAssertTrue(slot.waitForExistence(timeout: 4))
+        slot.tap()
+        let block = app.buttons.matching(NSPredicate(format: "identifier == 'planned-need' AND label == %@", title)).firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 5))
+        let scheduled = block.value as? String
+        XCTAssertFalse(scheduled?.isEmpty ?? true)
+
+        app.terminate()
+        app.launch()
+        let shelf = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Snoozed'")).firstMatch
+        XCTAssertTrue(scrollTo(shelf))
+        shelf.tap()
+        XCTAssertTrue(scrollTo(item(title)))
+        item(title).tap()
+        XCTAssertTrue(block.waitForExistence(timeout: 5))
+        XCTAssertEqual(block.value as? String, scheduled)
+        app.buttons["edit-plan-time"].tap()
+        app.buttons["Remove time"].tap()
+        XCTAssertTrue(waitForDisappearance(of: block))
+        app.buttons["Settle"].tap()
+        XCTAssertTrue(app.buttons["Un-settle"].waitForExistence(timeout: 5))
+    }
+
     func testThreadAppendPersistsAcrossRelaunch() {
         let title = unique("UITest thread")
         let message = "Thought for later \(Int(Date().timeIntervalSince1970))"
         capture(title)
 
         item(title).tap()
-        let field = app.textFields["Message to your future self"]
+        app.buttons["Add note"].tap()
+        let field = app.descendants(matching: .any)["noteField"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(message)
+
+        // The note belongs to this need even while it is still a draft.
+        returnToInbox()
+        item(title).tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, message)
         app.buttons["Append message"].tap()
         XCTAssertTrue(bubble(message).waitForExistence(timeout: 5),
                       "appended message should render in the thread")
 
-        // The "…" menu exposes the explicit history-edit actions.
+        // Editing history must leave the unsent note intact.
+        field.tap()
+        field.typeText("Next note")
         app.buttons["Message actions"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 3), "menu should offer Edit")
         XCTAssertTrue(app.buttons["Delete"].exists, "menu should offer Delete")
-        app.buttons["Copy"].tap()
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.buttons["Save message"].waitForExistence(timeout: 3))
+        field.typeText(" updated")
+        let edit = field.value as? String
+        XCTAssertTrue(edit?.contains("updated") == true)
+        returnToInbox()
+        item(title).tap()
+        XCTAssertTrue(app.buttons["Cancel editing"].waitForExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, edit)
+        app.buttons["Cancel editing"].tap()
+        XCTAssertEqual(field.value as? String, "Next note")
 
         // Relaunch: the message must come back from EventKit, not app state.
         app.terminate()
@@ -155,10 +210,9 @@ final class TeleportBreadUITests: XCTestCase {
         XCTAssertTrue(bubble(message).waitForExistence(timeout: 5),
                       "appended message should survive a cold relaunch via EventKit")
 
-        // Cleanup: back to the list, settle via the swipe gesture (the only way).
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(scrollTo(item(title)))
-        swipeAndTap(title, action: "Settle")
+        app.buttons["Settle"].tap()
+        XCTAssertTrue(app.buttons["Un-settle"].waitForExistence(timeout: 5))
+        returnToInbox()
         XCTAssertTrue(waitForDisappearance(of: item(title)))
     }
 }

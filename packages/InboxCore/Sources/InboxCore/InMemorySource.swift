@@ -62,7 +62,14 @@ public final class InMemorySource: NeedSource {
 
     public func snooze(id: String, to date: Date) async throws {
         let day = Calendar.current.startOfDay(for: date)
-        try mutate(id) { $0.with(dueDate: day, isCompleted: false, completionDate: .some(nil)) }
+        try mutate(id) { $0.with(dueDate: day, scheduledAt: .some(nil), isCompleted: false, completionDate: .some(nil)) }
+    }
+
+    public func schedule(id: String, at time: Date?) async throws {
+        try mutate(id) { item in
+            let day = time.map(Calendar.current.startOfDay(for:)) ?? item.dueDate
+            return item.with(dueDate: .some(day), scheduledAt: .some(time))
+        }
     }
 
     public func unsettle(id: String) async throws {

@@ -107,6 +107,14 @@ public final class EventKitSource: NeedSource {
         try store.save(reminder, commit: true)
     }
 
+    public func schedule(id: String, at time: Date?) async throws {
+        guard let reminder = liveReminder(id), !reminder.isCompleted,
+              let due = reminder.dueDateComponents,
+              let day = Self.localDueDate(from: due) else { throw NeedSourceError.notFound }
+        reminder.dueDateComponents = time.map(Self.timedComponents) ?? Self.dateOnlyComponents(from: day)
+        try store.save(reminder, commit: true)
+    }
+
     public func unsettle(id: String) async throws {
         guard let reminder = liveReminder(id) else { throw NeedSourceError.notFound }
         reminder.isCompleted = false
@@ -160,13 +168,16 @@ public final class EventKitSource: NeedSource {
     // MARK: Mapping
 
     nonisolated static func snapshot(of reminder: EKReminder) -> ReminderSnapshot {
-        ReminderSnapshot(
+        let due = reminder.dueDateComponents
+        let time = due.flatMap(Self.scheduledTime)
+        return ReminderSnapshot(
             id: reminder.calendarItemIdentifier,
             listID: reminder.calendar?.calendarIdentifier ?? "",
             listTitle: reminder.calendar?.title ?? "",
             listColorHex: reminder.calendar.flatMap(Self.hexColor(of:)),
             title: reminder.title ?? "",
-            dueDate: reminder.dueDateComponents.flatMap(Self.localDueDate(from:)),
+            dueDate: time.map(Calendar.current.startOfDay(for:)) ?? due.flatMap(Self.localDueDate(from:)),
+            scheduledAt: time,
             isCompleted: reminder.isCompleted,
             completionDate: reminder.completionDate,
             creationDate: reminder.creationDate,
@@ -183,6 +194,20 @@ public final class EventKitSource: NeedSource {
         var components = gregorian.dateComponents([.year, .month, .day], from: date)
         components.calendar = gregorian
         return components
+    }
+
+    nonisolated static func timedComponents(from date: Date) -> DateComponents {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .current
+        return gregorian.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute], from: date)
+    }
+
+    nonisolated static func scheduledTime(from components: DateComponents) -> Date? {
+        guard components.hour != nil, components.year != nil,
+              components.month != nil, components.day != nil else { return nil }
+        var calendar = components.calendar ?? Calendar(identifier: .gregorian)
+        calendar.timeZone = components.timeZone ?? .current
+        return calendar.date(from: components)
     }
 
     /// Takes the stored calendar day at face value (date-only semantics) and

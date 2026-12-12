@@ -44,11 +44,17 @@ struct RootView: View {
         case .loading, .needsAccess:
             ProgressView()
         case .denied:
-            ContentUnavailableView(
-                "No Reminders access",
-                systemImage: "lock",
-                description: Text("Teleport Bread is a lens over Apple Reminders. Grant full access in Settings → Privacy & Security → Reminders.")
-            )
+            ContentUnavailableView {
+                Label("No Reminders access", systemImage: "lock")
+            } description: {
+                Text("In Settings, open Privacy & Security → Reminders and give Bread full access.")
+            } actions: {
+                if let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Link("Open Settings", destination: settings)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                }
+            }
         case .ready:
             InboxView()
         }

@@ -257,10 +257,15 @@ struct NeedCard: View {
                 .frame(height: 54)
                 .background(rowBackground(isSelected: isSelected, hovering: false), in: RoundedRectangle(cornerRadius: Theme.radius))
         } else {
-            Text(snapshot.title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.sidebarText)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(snapshot.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.sidebarText)
+                    .lineLimit(snapshot.scheduledAt == nil ? 2 : 1)
+                if let time = snapshot.scheduledAt {
+                    Text(time, style: .time).font(.caption).foregroundStyle(Theme.sidebarMuted)
+                }
+            }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
@@ -302,7 +307,13 @@ struct NeedRow: View {
                 .frame(height: Theme.rowHeight)
                 .background(rowBackground(isSelected: isSelected, hovering: false), in: RoundedRectangle(cornerRadius: Theme.controlRadius))
         } else {
-            Text(snapshot.title)
+            HStack {
+                Text(snapshot.title)
+                if let time = snapshot.scheduledAt, !snapshot.isCompleted {
+                    Spacer(minLength: 0)
+                    Text(time, format: .dateTime.weekday().hour().minute()).font(.caption)
+                }
+            }
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sidebarMuted)
                 .lineLimit(1)
@@ -342,6 +353,9 @@ private struct RowInteraction: ViewModifier {
                 }
             }
             .onHover { ui.setHover(snapshot.id, $0) }
+            .draggable(NeedDrag(id: snapshot.id)) {
+                Text(snapshot.title).padding(10).background(.regularMaterial)
+            }
             .contextMenu { NeedActionMenu(snapshot: snapshot) { ui.titleEdit = .init(id: snapshot.id, place: .sidebar) } }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(snapshot.title)
