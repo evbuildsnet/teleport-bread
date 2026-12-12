@@ -130,16 +130,8 @@ struct ThreadView: View {
                 }
                 .keyboardShortcut("e")
                 Menu("Snooze", systemImage: "clock") {
-                    ForEach(TriageAction.snoozeMenu) { action in
-                        Button {
-                            perform(action)
-                        } label: {
-                            Label(action.label, systemImage: action.symbol)
-                            if case .snooze(let preset) = action {
-                                let date = InboxEngine().snoozeDate(preset, from: .now)
-                                Text(date, format: .dateTime.weekday().month().day())
-                            }
-                        }
+                    Section(state == .settled ? "Reopen and snooze until" : "Snooze until") {
+                        SnoozeOptions(perform: perform)
                     }
                 }
             }

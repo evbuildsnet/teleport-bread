@@ -87,7 +87,7 @@ final class TeleportBreadUITests: XCTestCase {
 
         let field = app.descendants(matching: .any)["needTitleField"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "releasing past the threshold should open compose")
-        app.buttons["Discard"].tap()
+        app.buttons["Cancel"].tap()
     }
 
     func testCaptureThenSettleRemovesFromInbox() {

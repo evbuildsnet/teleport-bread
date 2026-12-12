@@ -20,6 +20,8 @@ struct CaptureSheet: View {
         !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var discarding: Bool { mode == .create && canSend }
+
     private var selectedList: ListOption? {
         model.listOptions.first { $0.id == draft.listID } ?? model.listOptions.first
     }
@@ -85,7 +87,7 @@ struct CaptureSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(mode == .create ? "Discard" : "Cancel", role: mode == .create ? .destructive : .cancel) {
+                    Button(discarding ? "Discard" : "Cancel", role: discarding ? .destructive : .cancel) {
                         outcome = .discarded
                         dismiss()
                     }

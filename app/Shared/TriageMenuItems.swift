@@ -14,10 +14,26 @@ struct TriageMenuItems: View {
             perform(primary)
         }
         Menu("Snooze") {
-            ForEach(TriageAction.snoozeMenu) { action in
-                if action == .snoozePickDate { Divider() }
-                Button(action.label, systemImage: action.symbol) { perform(action) }
+            SnoozeOptions(perform: perform)
+        }
+    }
+}
+
+struct SnoozeOptions: View {
+    let perform: (TriageAction) -> Void
+
+    var body: some View {
+        ForEach(InboxEngine().snoozeOptions(from: .now), id: \.preset) { option in
+            Button {
+                perform(.snooze(option.preset))
+            } label: {
+                Label(option.preset.label, systemImage: "clock")
+                Text(option.date, format: .dateTime.weekday().month().day())
             }
+        }
+        Divider()
+        Button(TriageAction.snoozePickDate.label, systemImage: "calendar") {
+            perform(.snoozePickDate)
         }
     }
 }

@@ -27,6 +27,12 @@ import Testing
     // 2026-08-21 is a Friday.
     var friday: Date { date(2026, 8, 21) }
 
+    @Test func snoozeOptionsShowEachDayOnceInDateOrder() {
+        #expect(engine.snoozeOptions(from: friday).map(\.preset) == [.tomorrow, .nextWeek])
+        #expect(engine.snoozeOptions(from: date(2026, 8, 22)).map(\.preset) == [.tomorrow, .nextWeek, .weekend])
+        #expect(engine.snoozeOptions(from: date(2026, 8, 23)).map(\.preset) == [.tomorrow, .weekend])
+    }
+
     @Test func classificationSplitsByDay() {
         let sections = engine.sections(from: [
             snapshot("overdue", due: date(2026, 8, 19)),

@@ -107,11 +107,8 @@ struct InboxView: View {
             ),
             titleVisibility: .visible
         ) {
-            ForEach(TriageAction.snoozeMenu) { action in
-                Button(action.label) {
-                    guard let target = snoozeTarget else { return }
-                    perform(action, on: target)
-                }
+            SnoozeOptions { action in
+                if let target = snoozeTarget { perform(action, on: target) }
             }
         }
         .sheet(item: $datePickTarget) { target in
@@ -286,8 +283,9 @@ struct InboxView: View {
             compose(draft)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "pencil.line")
-                    .foregroundStyle(.secondary)
+                Text("Draft")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.tint)
                 Text(draft.title)
                     .italic()
                     .lineLimit(2)
@@ -366,12 +364,13 @@ struct InboxView: View {
 struct SnoozeDateSheet: View {
     @Environment(\.dismiss) private var dismiss
     let onPick: (Date) -> Void
-    @State private var date = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+    @State private var date = InboxEngine().snoozeDate(.tomorrow, from: .now)
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                DatePicker("Snooze until", selection: $date, in: Date.now..., displayedComponents: .date)
+                let tomorrow = InboxEngine().snoozeDate(.tomorrow, from: .now)
+                DatePicker("Snooze until", selection: $date, in: tomorrow..., displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .padding(.horizontal)
             }
