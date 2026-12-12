@@ -7,7 +7,7 @@ struct InboxView: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selection: String?
-    @State private var noteDrafts: [String: MessageComposer] = [:]
+    @State private var noteDrafts: [String: ThreadDraft] = [:]
     @State private var snoozeTarget: ReminderSnapshot?
     @State private var datePickTarget: ReminderSnapshot?
     @State private var showFilter = false
@@ -74,8 +74,9 @@ struct InboxView: View {
             .navigationTitle("Inbox")
             .toolbarTitleDisplayMode(widthClass == .regular ? .inline : .inlineLarge)
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
-            .searchable(text: $model.searchText, placement: widthClass == .regular
-                ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "Search")
+            // Changing search placement during a fold can leave a query active
+            // with no field to clear it. Let the system place the same field.
+            .searchable(text: $model.searchText, prompt: "Search")
             .toolbar { inboxToolbar }
         } detail: {
             if let selection, let snapshot = model.snapshot(id: selection) {

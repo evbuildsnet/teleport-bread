@@ -148,11 +148,23 @@ final class TeleportBreadUITests: XCTestCase {
         XCTAssertTrue(bubble(message).waitForExistence(timeout: 5),
                       "appended message should render in the thread")
 
-        // The "…" menu exposes the explicit history-edit actions.
+        // Editing history must leave the unsent note intact.
+        field.tap()
+        field.typeText("Next note")
         app.buttons["Message actions"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 3), "menu should offer Edit")
         XCTAssertTrue(app.buttons["Delete"].exists, "menu should offer Delete")
-        app.buttons["Copy"].tap()
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.buttons["Save message"].waitForExistence(timeout: 3))
+        field.typeText(" updated")
+        let edit = field.value as? String
+        XCTAssertTrue(edit?.contains("updated") == true)
+        app.navigationBars.buttons["Inbox"].tap()
+        item(title).tap()
+        XCTAssertTrue(app.buttons["Cancel editing"].waitForExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, edit)
+        app.buttons["Cancel editing"].tap()
+        XCTAssertEqual(field.value as? String, "Next note")
 
         // Relaunch: the message must come back from EventKit, not app state.
         app.terminate()

@@ -1,17 +1,26 @@
 import InboxCore
 import SwiftUI
 
+/// Keep a new note and an in-progress edit independent when moving between needs.
+@MainActor
+final class ThreadDraft {
+    let note = MessageComposer()
+    let editor = MessageComposer()
+    var original: String?
+
+    var composer: MessageComposer { editor.isEditing ? editor : note }
+    var isEmpty: Bool { !editor.isEditing && note.draft.isEmpty }
+}
+
 struct ThreadView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.dynamicTypeSize) private var typeSize
     let snapshot: ReminderSnapshot
-    @Binding var draft: MessageComposer?
+    @Binding var draft: ThreadDraft?
     let perform: (TriageAction) -> Void
 
-    @State private var newNote = MessageComposer()
-    @State private var editor = MessageComposer()
-    private var composer: MessageComposer { editor.isEditing ? editor : newNote }
+    @State private var notes = ThreadDraft()
     @State private var titleOffscreen = false
     @FocusState private var inputFocused: Bool
 
@@ -51,21 +60,24 @@ struct ThreadView: View {
                                 .padding(.top, 40)
                         }
                         ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
+                            let editingMessage = notes.editor.editingIndex == index && notes.original == message
                             HStack(alignment: .bottom, spacing: 0) {
                                 SelectableText(text: message)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 10)
                                     .background(
-                                        composer.editingIndex == index ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.quaternary.opacity(0.5)),
+                                        editingMessage ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.quaternary.opacity(0.5)),
                                         in: RoundedRectangle(cornerRadius: 14)
                                     )
                                 Menu {
                                     Button {
-                                        editor.beginEditing(index, message)
+                                        notes.original = message
+                                        notes.editor.beginEditing(index, message)
                                         inputFocused = true
                                     } label: {
                                         Label("Edit", systemImage: "pencil")
                                     }
+                                    .disabled(notes.editor.isEditing)
                                     Button {
                                         UIPasteboard.general.string = message
                                     } label: {
@@ -76,6 +88,7 @@ struct ThreadView: View {
                                     } label: {
                                         Label("Delete", systemImage: "trash")
                                     }
+                                    .disabled(notes.editor.isEditing)
                                 } label: {
                                     Image(systemName: "ellipsis")
                                         .font(.body.weight(.bold))
@@ -147,10 +160,10 @@ struct ThreadView: View {
             }
         }
         .onAppear {
-            if let draft { newNote = draft }
+            if let draft { notes = draft }
         }
-        .onChange(of: newNote.draft) { _, text in
-            draft = text.isEmpty ? nil : newNote
+        .onChange(of: notes.isEmpty) { _, empty in
+            draft = empty ? nil : notes
         }
         .sheet(isPresented: $editing, onDismiss: finishEdit) {
             CaptureSheet(draft: $editDraft, outcome: $editOutcome, mode: .edit)
@@ -169,14 +182,29 @@ struct ThreadView: View {
         }
     }
 
+    // Reminders stores one string. An index alone can point at a different
+    // message after a sync or deletion while this thread was off screen.
+    private var originalChanged: Bool {
+        guard let index = notes.editor.editingIndex else { return false }
+        let messages = snapshot.messages
+        return !messages.indices.contains(index) || messages[index] != notes.original
+    }
+
     private var inputBar: some View {
-        @Bindable var composer = composer
-        let empty = composer.sanitizedDraft.isEmpty
+        @Bindable var composer = notes.composer
+        let changed = originalChanged
+        let disabled = composer.sanitizedDraft.isEmpty || changed
         let short = heightClass == .compact || typeSize.isAccessibilitySize
         return VStack(spacing: 0) {
             if composer.isEditing {
                 HStack {
-                    Label("Editing note", systemImage: "pencil")
+                    if changed {
+                        Text("Note changed")
+                        Button("Copy edit") { UIPasteboard.general.string = composer.draft }
+                            .frame(minHeight: 44)
+                    } else {
+                        Label("Editing note", systemImage: "pencil")
+                    }
                     Spacer()
                     Button {
                         composer.cancelEditing()
@@ -205,13 +233,13 @@ struct ThreadView: View {
                         .font(.body.weight(.semibold))
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .frame(width: 36, height: 36)
-                        .background(empty ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.tint), in: Circle())
-                        .foregroundStyle(empty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+                        .background(disabled ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.tint), in: Circle())
+                        .foregroundStyle(disabled ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(empty)
+                .disabled(disabled)
                 .accessibilityLabel(composer.isEditing ? "Save message" : "Append message")
                 .keyboardShortcut(.return, modifiers: .command)
             }
